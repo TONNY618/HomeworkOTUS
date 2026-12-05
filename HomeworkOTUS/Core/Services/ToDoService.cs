@@ -15,7 +15,7 @@ public class ToDoService : IToDoService {
 		_maxTaskLength = maxTaskLength;
 	}
 
-	public async Task<ToDoItem> AddAsync(ToDoUser user, string name, CancellationToken ct = default) {
+	public async Task<ToDoItem> AddAsync(ToDoUser user, string name, DateTime deadline, CancellationToken ct = default) {
 		if (string.IsNullOrWhiteSpace(name))
 			throw new ArgumentException("Имя не может быть пустым");
 
@@ -30,7 +30,7 @@ public class ToDoService : IToDoService {
 		if (await _toDoRepository.ExistsByNameAsync(user.UserId, name, ct))
 			throw new DuplicateTaskException(name);
 
-		var task = new ToDoItem(user, name);
+		var task = new ToDoItem(user, name, deadline);
 		await _toDoRepository.AddAsync(task, ct);
 		return task;
 	}
