@@ -1,0 +1,6 @@
+namespace HomeworkOTUS.TelegramBot.Scenarios;
+
+public enum ScenarioType {
+	None,
+	AddTask,
+}
