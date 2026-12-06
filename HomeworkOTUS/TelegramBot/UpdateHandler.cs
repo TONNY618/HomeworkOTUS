@@ -1,5 +1,5 @@
-using System.Text;
 using HomeworkOTUS.Core.Entities;
+using HomeworkOTUS.Core.Helpers;
 using HomeworkOTUS.Core.Services;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
@@ -162,14 +162,14 @@ public class UpdateHandler : IUpdateHandler {
 			}
 
 			var lines = tasks.Select((t, i) => {
-				var statePart = state ? ClearMark($"({t.State}) ") : "";
-				var namePart = ClearMark(t.Name);
-				var datePart = ClearMark($"{t.CreatedAt:dd.MM.yyyy HH:mm:ss}");
+				var statePart = state ? TextHelpers.ClearMark($"({t.State}) ") : "";
+				var namePart = TextHelpers.ClearMark(t.Name);
+				var datePart = TextHelpers.ClearMark($"{t.CreatedAt:dd.MM.yyyy HH:mm:ss}");
 				return $@"{i + 1}\. {statePart}{namePart} \- {datePart} \- `{t.Id}`";
 			});
 
 			await SendMsgAsync($"""
-			                    Список {ClearMark(title)}:
+			                    Список {TextHelpers.ClearMark(title)}:
 			                    {string.Join("\n", lines)}
 			                    """, ParseMode.MarkdownV2);
 		}
@@ -181,18 +181,5 @@ public class UpdateHandler : IUpdateHandler {
 		Console.WriteLine($"Ошибка ({source}): {e.GetType().Name} - {e.Message}");
 		Console.ForegroundColor = color;
 		return Task.CompletedTask;
-	}
-
-	private static string ClearMark(string text) {
-		ReadOnlySpan<char> specialChars = ['\\', '_', '*', '[', ']', '(', ')', '~', '`', '>', '#', '+', '-', '=', '|', '{', '}', '.', '!'];
-		var sb = new StringBuilder(text.Length);
-
-		foreach (var ch in text) {
-			if (specialChars.Contains(ch))
-				sb.Append('\\');
-			sb.Append(ch);
-		}
-
-		return sb.ToString();
 	}
 }
