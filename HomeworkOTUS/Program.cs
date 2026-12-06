@@ -1,6 +1,7 @@
 ﻿using HomeworkOTUS.Core.Services;
 using HomeworkOTUS.Infrastructure.DataAccess;
 using HomeworkOTUS.TelegramBot;
+using HomeworkOTUS.TelegramBot.Scenarios;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
@@ -30,15 +31,19 @@ internal static class Program {
 			var dataDir = Path.Combine(AppContext.BaseDirectory, "data");
 			var userRepository = new FileUserRepository(Path.Combine(dataDir, "users"));
 			var toDoRepository = new FileToDoRepository(Path.Combine(dataDir, "todos"));
+			var contextRepository = new InMemoryScenarioContextRepository();
 
 			var userService = new UserService(userRepository);
 			var toDoService = new ToDoService(toDoRepository);
 			var reportService = new ToDoReportService(toDoRepository);
 
-			var updateHandler = new UpdateHandler(userService, toDoService, reportService);
+			IScenario[] scenarios = [new AddTaskScenario(userService, toDoService)];
+
+			var updateHandler = new UpdateHandler(userService, toDoService, reportService, scenarios, contextRepository);
 			var botClient = new TelegramBotClient(token);
 
 			BotCommand[] commands = [
+				new() {Command = "cancel", Description = "Отмена команды"},
 				new() {Command = "start", Description = "Регистрация"},
 				new() {Command = "help", Description = "Справка по командам"},
 				new() {Command = "info", Description = "Информация о боте"},

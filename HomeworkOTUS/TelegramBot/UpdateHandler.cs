@@ -1,38 +1,27 @@
-using System.Text;
 using HomeworkOTUS.Core.Entities;
+using HomeworkOTUS.Core.Helpers;
 using HomeworkOTUS.Core.Services;
+using HomeworkOTUS.TelegramBot.Scenarios;
 using Telegram.Bot;
 using Telegram.Bot.Polling;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
-using Telegram.Bot.Types.ReplyMarkups;
 
 namespace HomeworkOTUS.TelegramBot;
 
 public class UpdateHandler : IUpdateHandler {
-	private static readonly ReplyKeyboardMarkup StartKeyboard = new(
-		new KeyboardButton[][] {
-			[new KeyboardButton("/start")],
-		}) {
-		ResizeKeyboard = true,
-	};
-
-	private static readonly ReplyKeyboardMarkup RegKeyboard = new(
-		new KeyboardButton[][] {
-			[new KeyboardButton("/showalltasks"), new KeyboardButton("/showtasks")],
-			[new KeyboardButton("/report")],
-		}) {
-		ResizeKeyboard = true,
-	};
-
 	private readonly IUserService _userService;
 	private readonly IToDoService _toDoService;
 	private readonly IToDoReportService _toDoReportService;
+	private readonly IEnumerable<IScenario> _scenarios;
+	private readonly IScenarioContextRepository _contextRepository;
 
-	public UpdateHandler(IUserService userService, IToDoService toDoService, IToDoReportService toDoReportService) {
+	public UpdateHandler(IUserService userService, IToDoService toDoService, IToDoReportService toDoReportService, IEnumerable<IScenario> scenarios, IScenarioContextRepository contextRepository) {
 		_userService = userService;
 		_toDoService = toDoService;
 		_toDoReportService = toDoReportService;
+		_scenarios = scenarios;
+		_contextRepository = contextRepository;
 	}
 
 	public async Task HandleUpdateAsync(ITelegramBotClient botClient, Update update, CancellationToken ct) {
@@ -49,9 +38,27 @@ public class UpdateHandler : IUpdateHandler {
 		var command = parts[0].TrimStart('/').ToLower();
 		var argument = parts.Length > 1 ? parts[1] : "";
 
-		string[] noRegCommands = ["start", "help", "info"];
+		string[] noRegCommands = ["start", "help", "info", "cancel"];
 
 		try {
+			var context = await _contextRepository.GetContextAsync(userId, ct);
+
+			if (raw.Equals("/cancel", StringComparison.OrdinalIgnoreCase)) {
+				if (context is null) {
+					await SendMsgAsync("Нет активного сценария.");
+					return;
+				}
+
+				await _contextRepository.ResetContextAsync(userId, ct);
+				await SendMsgAsync("Сценарий сброшен. Введите команду:");
+				return;
+			}
+
+			if (context is not null) {
+				await ProcessScenarioAsync(botClient, context, update, ct);
+				return;
+			}
+
 			if (user is null && !noRegCommands.Contains(command)) {
 				await SendMsgAsync($"Без регистрации вам доступны только команды {string.Join(", ", noRegCommands)}");
 				return;
@@ -68,10 +75,11 @@ public class UpdateHandler : IUpdateHandler {
 				case "help":
 					await SendMsgAsync("""
 					                   Список всех команд:
+					                   /cancel => отменяет текущую команду.
 					                   /start => регистрация.
 					                   /help => вызывает эту справку.
 					                   /info => пишет версию и дату создания этого бота.
-					                   /addtask <name> => создаёт задачу.
+					                   /addtask => создаёт задачу.
 					                   /showtasks => показывает список активных задач.
 					                   /showalltasks => отображает список абсолютно всех задач.
 					                   /completetask <id> => помечает задачу как выполненную по её Id.
@@ -83,19 +91,17 @@ public class UpdateHandler : IUpdateHandler {
 				case "info":
 					await SendMsgAsync("""
 					                   Информация о программе:
-					                   Версия: 0.5.0
+					                   Версия: 0.6.0
 					                   Дата создания: 29.09.2026
-					                   Дата обновления: 19.11.2026
+					                   Дата обновления: 06.12.2026
 					                   """);
 					break;
 				case "addtask":
-					if (string.IsNullOrWhiteSpace(argument)) {
-						await SendMsgAsync("Описание задачи не может быть пустым.");
-						return;
-					}
+					var newContext = new ScenarioContext(ScenarioType.AddTask) {
+						UserId = userId,
+					};
 
-					var newItem = await _toDoService.AddAsync(user!, argument, ct);
-					await SendMsgAsync($"задача \"{newItem.Name}\" добавлена в список ({newItem.Id}).");
+					await ProcessScenarioAsync(botClient, newContext, update, ct);
 					break;
 				case "showtasks":
 					await RevealTasksAsync(await _toDoService.GetActiveByUserIdAsync(user!.UserId, ct), "активных задач", false);
@@ -152,7 +158,7 @@ public class UpdateHandler : IUpdateHandler {
 				chat,
 				text,
 				parseMode: parseMode,
-				replyMarkup: user is null ? StartKeyboard : RegKeyboard,
+				replyMarkup: user is null ? BotKeyboards.Start : BotKeyboards.Reg,
 				cancellationToken: ct);
 
 		async Task RevealTasksAsync(IReadOnlyList<ToDoItem> tasks, string title, bool state) {
@@ -162,14 +168,15 @@ public class UpdateHandler : IUpdateHandler {
 			}
 
 			var lines = tasks.Select((t, i) => {
-				var statePart = state ? ClearMark($"({t.State}) ") : "";
-				var namePart = ClearMark(t.Name);
-				var datePart = ClearMark($"{t.CreatedAt:dd.MM.yyyy HH:mm:ss}");
-				return $@"{i + 1}\. {statePart}{namePart} \- {datePart} \- `{t.Id}`";
+				var statePart = state ? TextHelpers.ClearMark($"({t.State}) ") : "";
+				var namePart = TextHelpers.ClearMark(t.Name);
+				var createdPart = TextHelpers.ClearMark($"{t.CreatedAt:dd.MM.yyyy HH:mm:ss}");
+				var deadlinePart = TextHelpers.ClearMark($"{t.Deadline:dd.MM.yyyy}");
+				return $@"{i + 1}\. {statePart}{namePart} \- {createdPart} \(до {deadlinePart}\) \- `{t.Id}`";
 			});
 
 			await SendMsgAsync($"""
-			                    Список {ClearMark(title)}:
+			                    Список {TextHelpers.ClearMark(title)}:
 			                    {string.Join("\n", lines)}
 			                    """, ParseMode.MarkdownV2);
 		}
@@ -183,16 +190,23 @@ public class UpdateHandler : IUpdateHandler {
 		return Task.CompletedTask;
 	}
 
-	private static string ClearMark(string text) {
-		ReadOnlySpan<char> specialChars = ['\\', '_', '*', '[', ']', '(', ')', '~', '`', '>', '#', '+', '-', '=', '|', '{', '}', '.', '!'];
-		var sb = new StringBuilder(text.Length);
+	private IScenario GetScenario(ScenarioType type) =>
+		_scenarios.FirstOrDefault(s => s.CanHandle(type)) ??
+		throw new InvalidOperationException($"{type} не найден.");
 
-		foreach (var ch in text) {
-			if (specialChars.Contains(ch))
-				sb.Append('\\');
-			sb.Append(ch);
+	private async Task ProcessScenarioAsync(ITelegramBotClient bot, ScenarioContext context, Update update, CancellationToken ct) {
+		var scenario = GetScenario(context.CurrentScenario);
+
+		try {
+			var result = await scenario.HandleMessageAsync(bot, context, update, ct);
+
+			if (result == ScenarioResult.Completed)
+				await _contextRepository.ResetContextAsync(context.UserId, ct);
+			else
+				await _contextRepository.SetContextAsync(context.UserId, context, ct);
+		} catch {
+			await _contextRepository.ResetContextAsync(context.UserId, ct);
+			throw;
 		}
-
-		return sb.ToString();
 	}
 }
