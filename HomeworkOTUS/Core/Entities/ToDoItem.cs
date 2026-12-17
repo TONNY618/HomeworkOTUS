@@ -10,8 +10,9 @@ public class ToDoItem {
 	public DateTime Deadline {get; init;}
 	public ToDoItemState State {get; private set;}
 	public DateTime? StateChangedAt {get; private set;}
+	public ToDoList? List {get; private set;}
 
-	public ToDoItem(ToDoUser user, string name, DateTime deadline) {
+	public ToDoItem(ToDoUser user, string name, DateTime deadline, ToDoList? list = null) {
 		Id = Guid.NewGuid();
 		User = user;
 		Name = name;
@@ -19,10 +20,11 @@ public class ToDoItem {
 		Deadline = deadline;
 		State = ToDoItemState.Active;
 		StateChangedAt = null;
+		List = list;
 	}
 
 	[JsonConstructor]
-	private ToDoItem(Guid id, ToDoUser user, string name, DateTime createdAt, DateTime deadline, ToDoItemState state, DateTime? stateChangedAt) {
+	private ToDoItem(Guid id, ToDoUser user, string name, DateTime createdAt, DateTime deadline, ToDoItemState state, DateTime? stateChangedAt, ToDoList? list) {
 		Id = id;
 		User = user;
 		Name = name;
@@ -30,6 +32,7 @@ public class ToDoItem {
 		Deadline = deadline;
 		State = state;
 		StateChangedAt = stateChangedAt;
+		List = list;
 	}
 
 	public void Complete() {
