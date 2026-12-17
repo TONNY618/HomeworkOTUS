@@ -36,10 +36,16 @@ internal static class Program {
 			var userService = new UserService(userRepository);
 			var toDoService = new ToDoService(toDoRepository);
 			var reportService = new ToDoReportService(toDoRepository);
+			var toDoListRepository = new FileToDoListRepository(Path.Combine(dataDir, "lists"));
+			var toDoListService = new ToDoListService(toDoListRepository);
 
-			IScenario[] scenarios = [new AddTaskScenario(userService, toDoService)];
+			IScenario[] scenarios = [
+				new AddTaskScenario(userService, toDoService, toDoListService),
+				new AddListScenario(userService, toDoListService),
+				new DeleteListScenario(userService, toDoListService, toDoService),
+			];
 
-			var updateHandler = new UpdateHandler(userService, toDoService, reportService, scenarios, contextRepository);
+			var updateHandler = new UpdateHandler(userService, toDoService, toDoListService, reportService, scenarios, contextRepository);
 			var botClient = new TelegramBotClient(token);
 
 			BotCommand[] commands = [
@@ -48,8 +54,7 @@ internal static class Program {
 				new() {Command = "help", Description = "Справка по командам"},
 				new() {Command = "info", Description = "Информация о боте"},
 				new() {Command = "addtask", Description = "Создать задачу"},
-				new() {Command = "showtasks", Description = "Показать активные задачи"},
-				new() {Command = "showalltasks", Description = "Показать все задачи"},
+				new() {Command = "show", Description = "Показать задачи по спискам"},
 				new() {Command = "completetask", Description = "Выполнить задачу по Id"},
 				new() {Command = "removetask", Description = "Удалить задачу по Id"},
 				new() {Command = "report", Description = "Статистика по задачам"},
@@ -58,7 +63,7 @@ internal static class Program {
 			await botClient.SetMyCommands(commands, cancellationToken: cts.Token);
 
 			var receiver = new ReceiverOptions {
-				AllowedUpdates = [UpdateType.Message],
+				AllowedUpdates = [UpdateType.Message, UpdateType.CallbackQuery],
 				DropPendingUpdates = true,
 			};
 
